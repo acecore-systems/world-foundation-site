@@ -37,6 +37,8 @@ npm run build
 
 The build script runs `scripts/sync-content.mjs` first. Generated pages are written to `src/content/docs/` and should not be edited by hand. After Astro finishes, the build removes untranslated fallback URLs from the sitemap, validates canonical URLs, indexing directives, language alternates, and the sitemap declaration in `robots.txt`, then generates the deterministic Vectorize corpus and the public site/content build marker. Run `npm run validate:seo` to repeat the SEO checks against an existing build.
 
+Cloudflare Pages の本番ビルド（`CF_PAGES=1` かつ `CF_PAGES_BRANCH=main`）では、サイトマップ掲載先への本文・ナビゲーションのリンクを `https://world-foundation.acecore.net/` の絶対 URL に統一します。未翻訳ページへのリンク、ページ内の移動、アセットは対象外です。Preview とローカルでは相対リンクを維持します。旧 `world-foundation-site.pages.dev` へのアンカーはビルド検証で検出します。
+
 ## Search
 
 Cloudflare Vectorize is the primary search. When it returns valid local results, the search dialog shows those semantic results first. Starlight's browser-local Pagefind remains the fallback only when the Vectorize API is unavailable, rate-limited, unconfigured, malformed, or produces no valid result.

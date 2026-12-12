@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { load } from 'cheerio';
+import { production, publishedHref, siteOrigin } from './seo-links.mjs';
 
-const siteOrigin = 'https://world-foundation.acecore.net';
 const distDirectory = path.resolve('dist');
 const sitemapIndexUrl = `${siteOrigin}/sitemap-index.xml`;
 const index = load(
@@ -74,6 +74,11 @@ for (const url of urls) {
 		url,
 		`Canonical does not match sitemap URL: ${url}`,
 	);
+	page('a[href]').each((_, anchor) => {
+		const href = page(anchor).attr('href');
+		const expected = publishedHref(href, url, urlSet);
+		if (production) assert.equal(href, expected, `Non-canonical production link: ${url} -> ${href}`);
+	});
 	page('meta[name="robots"], meta[name="googlebot"]').each((_, element) => {
 		const directives = (page(element).attr('content') || '')
 			.toLowerCase()
