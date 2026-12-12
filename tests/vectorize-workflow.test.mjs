@@ -41,7 +41,7 @@ test('coreはmain pushとPages checkを受け、scheduleを薄いwrapperへ分�
 	);
 	assert.match(
 		reconcileWorkflow,
-		/cron: '7,22,37,52 \* \* \* \*'/u,
+		/cron: '7 \* \* \* \*'/u,
 	);
 	assert.match(
 		reconcileWorkflow,
