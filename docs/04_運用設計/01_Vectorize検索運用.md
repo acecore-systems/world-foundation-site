@@ -92,7 +92,7 @@ site変更は、最新のprotected `main` をmerge baseに持つ同一repository
 `main` pushでProduction公開とVectorize同期を行います。長期release branchや二段階昇格は
 設けません。
 
-原典 repository の `main` 更新だけでは site repository の Pull Request check は再実行されません。公開後の Production 同期は、Deploy Hook が作る Cloudflare Pages check と15分ごとの再照合が補完します。GitHubは再帰防止のため、head SHAがGitHub Actionsに関連付くcheck eventを抑止する場合があります。Pages checkのeventが届かない場合や形式を検証できない場合も、定期再照合が公開markerを検出します。marker不一致runではmutationせず、次の定期再照合または手動 Production dispatchへ倒します。
+原典 repository の `main` 更新だけでは site repository の Pull Request check は再実行されません。公開後の Production 同期は、Deploy Hook が作る Cloudflare Pages check と毎時7分の再照合が補完します。GitHubは再帰防止のため、head SHAがGitHub Actionsに関連付くcheck eventを抑止する場合があります。Pages checkのeventが届かない場合や形式を検証できない場合も、定期再照合が公開markerを検出します。marker不一致runではmutationせず、次の定期再照合または手動 Production dispatchへ倒します。
 
 自動runは、Production mutationの直前に固定名の `attempt` artifactを発行し、全件upsert・削除・最終ID検証と公開markerの再確認が終わった後だけ `success` artifactを発行します。省略判定に使うのは履歴中の一致ではなく、信頼できる `main` workflowが残した最新eventだけです。最新が未完了のattempt、期限切れ、破損、不一致なら安全側で同期します。GitHub APIからstateを取得できない場合はmutationせずrunを失敗させ、次の定期再照合を待ちます。このため A→B→A のrollbackや途中失敗で古いAの成功履歴を誤採用しません。artifactは90日保持し、期限切れ後は一度修復同期して状態を更新します。この判定はProduction tokenをこのworkflowだけが使う単一writerを前提とします。artifactを選択削除した場合や外部からindexを直接変更した場合は、手動Production dispatchで強制修復します。
 
