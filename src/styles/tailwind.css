@@ -16,6 +16,13 @@
 @source '../layouts';
 @source '../pages';
 
+/* Before Mermaid loads, long source lines scroll inside the diagram. */
+.sl-markdown-content pre.mermaid {
+	max-inline-size: 100%;
+	overflow-x: auto;
+	overscroll-behavior-inline: contain;
+}
+
 @theme {
 	--color-wf-ink: #050b0e;
 	--color-wf-ink-soft: #0b1519;
