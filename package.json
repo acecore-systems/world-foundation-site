@@ -27,6 +27,7 @@
   },
   "dependencies": {
     "@astrojs/starlight": "^0.41.7",
+    "@fontsource-variable/noto-sans-jp": "5.3.2",
     "astro": "^7.4.12",
     "astro-mermaid": "^2.2.0",
     "mermaid": "^12.3.0",
