@@ -1,5 +1,13 @@
 # Vectorize検索運用
 
+種類: 手順書
+状態: 有効
+確認日: 未確認
+
+World Foundation SiteのProduction検索の同期と確認手順をまとめます。
+
+## 目的
+
 World Foundation Site の検索は、次の 2 系統を同じ検索モーダルで提供します。
 
 - Pagefind: ブラウザ内で動くキーワード検索。常に主検索として残す。
@@ -7,37 +15,11 @@ World Foundation Site の検索は、次の 2 系統を同じ検索モーダル�
 
 Vectorize を AI 回答生成には使いません。公開済み設計資料の候補を返す検索補助として扱います。
 
+## 前提
+
 本番のVoyage検索と文書同期は `config/ai-models.generated.json` の `search.embedding` を参照します。既存索引はVoyage 4 Lite・1,024次元です。配布設定が索引と互換性を満たさない場合は埋め込みの送信前に停止します。モデルを変更する場合は、新しいモデルで文書を再埋め込みした索引を準備し、共有Workerと呼び出し元を合わせて切り替えます。公開コーパスの形式・IDとBGE-M3索引向けの同期には既存の契約を使います。
 
-## 構成
-
-1. `scripts/sync-content.mjs` が原典を同期し、公開 route と原典 commit を `.vectorize/content-manifest.json` に記録する。
-2. Astro と Starlight が静的サイトと Pagefind index を `dist/` に生成する。
-3. `scripts/build-search-corpus.mjs` が公開 HTML から本文を抽出し、`.vectorize/corpus.json` を生成する。
-4. `scripts/sync-vectorize.mjs` が全 chunk を対象索引のモデルへ送って再 embedding し、Vectorize へ upsert して同じ ID の values / metadata 破損も修復する。
-5. corpus から消えた ID を削除し、最後の mutation が検索可能になるまで待つ。
-6. Pages Function `/api/search` が共有Workerの `VoyageEmbedding` bindingでqueryをembeddingし、binding経由で表示中の言語namespaceを検索する。
-
-公開書き込み API はありません。index 更新は protected `main` 上のProduction
-GitHub Actionsからのみ実行します。同じrepositoryのfeature branchから`main`への
-Pull Requestは、exact headと現在の原典からbuild、test、同期dry-runをsecretなしで
-検証します。Pages PreviewにはVectorize index、binding、GitHub Environment、
-同期用token/secretを置かず、Vectorizeへ接続・同期しません。
-
-## Voyage同期への移行
-
-`cloudflare-world-foundation-search-production` Environmentに `VOYAGE_API_KEY` を登録し、
-`WORLD_VOYAGE_SYNC_ENABLED=true` で候補への同期を有効化します。BGE同期は既定で維持し、
-依存がなくなった後に `WORLD_BGE_SYNC_ENABLED=false` で停止できます。push、Pages check、
-手動、reconcileは同じworkflowとconcurrencyを共有し、BGEのみ・両方・Voyageのみの
-各構成でattempt/success artifactを分離します。構成変更時に別構成の成功を流用しません。
-両方無効の構成は失敗します。候補の同期・ID照合・検索品質を確認してからPagesを切り替え、
-障害時はモデル・binding・indexを一緒にrevertします。旧索引は保持します。
-
-公開marker互換のためcorpus schemaとID算出契約の従来のBGEモデル表記は変更しません。
-これは公開corpusの識別子であり、Voyage候補に書くvectorの生成モデルは `voyage-4-lite` です。
-
-## Cloudflare リソース
+### Cloudflare リソース
 
 | 環境       | Vectorize index                                     | D1 rate-limit database               | semantic search |
 | ---------- | --------------------------------------------------- | ------------------------------------ | --------------- |
@@ -59,12 +41,69 @@ Pages 設定は `wrangler.jsonc` を source of truth とします。導入前の
 Pages FunctionはProductionの `VOYAGE_EMBEDDER` service bindingを使用します。検索用キーは共有WorkerのSecrets Store bindingに置きます。同期workflowはProduction GitHub EnvironmentのCloudflare tokenと専用 `VOYAGE_API_KEY` を使います。PreviewにはVectorize/AI binding、同期用GitHub Environment、Cloudflare tokenを置かず、Pull Request検証にもsecretを渡しません。
 
 Preview向けindexは置きません。PreviewはVectorize index、
-binding、同期経路を持たず、Pagefindだけを検証します。Production indexはGitHub Actions run
-[30602663665](https://github.com/acecore-systems/world-foundation-site/actions/runs/30602663665)
-で公開buildと一致する135 vectorsへ同期した記録は旧OpenAI indexの証跡です。Voyage indexの完了判定には使いません。rootとPreviewは
+binding、同期経路を持たず、Pagefindだけを検証します。
+
+rootとPreviewは
 `SEARCH_ENABLED="false"`、Productionだけを`"true"`にします。
 
-## 原典と公開 build の一致
+### 同期の安全策
+
+- 同期先index名はWorld FoundationのProduction候補1件だけを許可する。
+- live sync CLI は `GITHUB_ACTIONS=true` を誤操作防止として要求し、通常のローカル worktree では dry-run のみにする。実際の権限境界は GitHub Environment secret、deployment branch policy、branch protection で構成する。
+- Cloudflare account ID を Acecore account に固定し、`--target` から index 名を決定する。
+- Production 同期は corpus version と一致する `--confirm-production` を必須にする。
+- index は同期処理で自動作成せず、事前作成済みの dimensions / metric を検証する。
+- corpus の source 数、vector 数、言語別 vector 数が安全下限を下回る場合は停止する。
+- 管理外形式の vector ID が 1 件でもあれば mutation 前に停止する。
+- 既存 vector の 20% を超える削除は、`--allow-large-delete` の明示なしでは停止する。
+- 内容ハッシュ付き ID は差分と削除対象の識別に使う。同期時は既存 ID も含めて全件を再 embedding / upsert し、同じ ID の values / metadata 破損を修復する。
+- vector ID は embedding model、dimensions、metric、chunk contract を含む。契約変更時は全 ID が変わり、大量削除 guard が明示確認を要求する。
+- upsert mutation の処理完了を確認してから stale ID を削除し、最終 ID 集合が corpus と完全一致するまで検証する。Cloudflare の一時的な 429 / 5xx / network error は上限付き backoff で再試行する。
+- raw query、IP、embedding はログへ残さない。
+
+### API の安全境界
+
+- 同一 Origin の `application/json` POST だけを受け付ける。
+- body は 2 KiB、query は 2〜160 文字、`topK` と model は server 側で固定する。
+- 全体 300 回/分を先に、client 20 回/分を次に固定窓で D1 へ fail-closed に適用する。全体上限到達後は caller UUID ごとの row を作らない。
+- client key はブラウザの session UUID を SHA-256 化して使い、接続 IP は rate limit DBへ使わない。期限切れ row は各検索の前に削除する。
+- session UUID は利用者が変更できるため、client 制限だけを費用上限とはみなさない。期限切れ row の削除件数にも上限を設ける。全体制限も必ず有効化し、公開後は Voyage の利用量と 429 を監視する。必要になった場合は Turnstile や Cloudflare の edge rate-limit を追加する。
+- browser が検索を中止した場合は埋め込み実行の前後とVectorize queryの前に中止状態を確認する。
+- metadata の URL は同一 Origin の root-relative 公開 route だけを許可する。
+- response は `Cache-Control: no-store`。runtime log は request ID、stage、error class だけを記録する。
+- `SEARCH_ENABLED` を `"false"` にすると、UI と Pagefind を壊さず意味検索 API を停止できる。
+
+## 手順
+
+### 構成
+
+1. `scripts/sync-content.mjs` が原典を同期し、公開 route と原典 commit を `.vectorize/content-manifest.json` に記録する。
+2. Astro と Starlight が静的サイトと Pagefind index を `dist/` に生成する。
+3. `scripts/build-search-corpus.mjs` が公開 HTML から本文を抽出し、`.vectorize/corpus.json` を生成する。
+4. `scripts/sync-vectorize.mjs` が全 chunk を対象索引のモデルへ送って再 embedding し、Vectorize へ upsert して同じ ID の values / metadata 破損も修復する。
+5. corpus から消えた ID を削除し、最後の mutation が検索可能になるまで待つ。
+6. Pages Function `/api/search` が共有Workerの `VoyageEmbedding` bindingでqueryをembeddingし、binding経由で表示中の言語namespaceを検索する。
+
+公開書き込み API はありません。index 更新は protected `main` 上のProduction
+GitHub Actionsからのみ実行します。同じrepositoryのfeature branchから`main`への
+Pull Requestは、exact headと現在の原典からbuild、test、同期dry-runをsecretなしで
+検証します。Pages PreviewにはVectorize index、binding、GitHub Environment、
+同期用token/secretを置かず、Vectorizeへ接続・同期しません。
+
+### Voyage同期への移行
+
+`cloudflare-world-foundation-search-production` Environmentに `VOYAGE_API_KEY` を登録し、
+`WORLD_VOYAGE_SYNC_ENABLED=true` で候補への同期を有効化します。BGE同期は既定で維持し、
+依存がなくなった後に `WORLD_BGE_SYNC_ENABLED=false` で停止できます。push、Pages check、
+手動、reconcileは同じworkflowとconcurrencyを共有し、BGEのみ・両方・Voyageのみの
+各構成でattempt/success artifactを分離します。構成変更時に別構成の成功を流用しません。
+両方無効の構成は失敗します。候補の同期・ID照合・検索品質を確認してからPagesを切り替え、
+障害時はモデル・binding・indexを一緒にrevertします。旧索引は保持します。
+
+公開marker互換のためcorpus schemaとID算出契約の従来のBGEモデル表記は変更しません。
+これは公開corpusの識別子であり、Voyage候補に書くvectorの生成モデルは `voyage-4-lite` です。
+
+### 原典と公開 build の一致
 
 World Foundation は site repo と原典 repo が分かれています。公開 marker
 `/.well-known/world-foundation-build.json` には次を記録します。
@@ -77,7 +116,7 @@ production 同期は、公開 marker が示す両 commit を checkout して cor
 
 `main` push では、custom domain の marker がその exact site SHA へ切り替わるまで待ちます。原典だけが更新された場合は、既存の Pages Deploy Hook がサイトを再構築します。Cloudflare Pages の成功 check から immutable な deployment URL を検証して新しい 3 値を取得し、custom domain に同じ 3 値が現れてから自動同期します。同じ site SHA のまま content commit だけが変わる場合も、旧 marker を即採用しません。
 
-## GitHub Actions と secret
+### GitHub Actions と secret
 
 `.github/workflows/sync-vectorize.yml` は次を提供します。
 
@@ -135,7 +174,9 @@ Pages PreviewはVectorize resourceとbindingを持たず、`SEARCH_ENABLED=false
 すべてのbranchを許可します。各feature branchは固有URLで確認し、review済みPull Requestを
 `main`へ直接mergeします。
 
-## 手元での検証
+## 検証
+
+### 手元での検証
 
 Node.js は `.node-version` のバージョンを使います。
 
@@ -171,34 +212,9 @@ volta run --node 24.22.1 npx wrangler d1 migrations apply world-foundation-searc
 volta run --node 24.22.1 npx wrangler d1 migrations list world-foundation-search-production --remote --env production
 ```
 
-## 同期の安全策
+## 切り戻し
 
-- 同期先index名はWorld FoundationのProduction候補1件だけを許可する。
-- live sync CLI は `GITHUB_ACTIONS=true` を誤操作防止として要求し、通常のローカル worktree では dry-run のみにする。実際の権限境界は GitHub Environment secret、deployment branch policy、branch protection で構成する。
-- Cloudflare account ID を Acecore account に固定し、`--target` から index 名を決定する。
-- Production 同期は corpus version と一致する `--confirm-production` を必須にする。
-- index は同期処理で自動作成せず、事前作成済みの dimensions / metric を検証する。
-- corpus の source 数、vector 数、言語別 vector 数が安全下限を下回る場合は停止する。
-- 管理外形式の vector ID が 1 件でもあれば mutation 前に停止する。
-- 既存 vector の 20% を超える削除は、`--allow-large-delete` の明示なしでは停止する。
-- 内容ハッシュ付き ID は差分と削除対象の識別に使う。同期時は既存 ID も含めて全件を再 embedding / upsert し、同じ ID の values / metadata 破損を修復する。
-- vector ID は embedding model、dimensions、metric、chunk contract を含む。契約変更時は全 ID が変わり、大量削除 guard が明示確認を要求する。
-- upsert mutation の処理完了を確認してから stale ID を削除し、最終 ID 集合が corpus と完全一致するまで検証する。Cloudflare の一時的な 429 / 5xx / network error は上限付き backoff で再試行する。
-- raw query、IP、embedding はログへ残さない。
-
-## API の安全境界
-
-- 同一 Origin の `application/json` POST だけを受け付ける。
-- body は 2 KiB、query は 2〜160 文字、`topK` と model は server 側で固定する。
-- 全体 300 回/分を先に、client 20 回/分を次に固定窓で D1 へ fail-closed に適用する。全体上限到達後は caller UUID ごとの row を作らない。
-- client key はブラウザの session UUID を SHA-256 化して使い、接続 IP は rate limit DBへ使わない。期限切れ row は各検索の前に削除する。
-- session UUID は利用者が変更できるため、client 制限だけを費用上限とはみなさない。期限切れ row の削除件数にも上限を設ける。全体制限も必ず有効化し、公開後は Voyage の利用量と 429 を監視する。必要になった場合は Turnstile や Cloudflare の edge rate-limit を追加する。
-- browser が検索を中止した場合は埋め込み実行の前後とVectorize queryの前に中止状態を確認する。
-- metadata の URL は同一 Origin の root-relative 公開 route だけを許可する。
-- response は `Cache-Control: no-store`。runtime log は request ID、stage、error class だけを記録する。
-- `SEARCH_ENABLED` を `"false"` にすると、UI と Pagefind を壊さず意味検索 API を停止できる。
-
-## 障害対応
+### 障害対応
 
 1. Pagefind のキーワード検索が動くことを確認する。
 2. `/api/search` の status と `X-Search-Request-Id` を確認する。
@@ -206,14 +222,9 @@ volta run --node 24.22.1 npx wrangler d1 migrations list world-foundation-search
 4. Voyage、Vectorize、D1 の障害時は `SEARCH_ENABLED` を `"false"` にして再 deploy する。
 5. index を作り直す場合は新 index の同期と canary を終えてから binding を切り替える。切替前に現在のProduction indexを削除しない。
 
-## 旧BGE-M3 / 1024次元移行 gate（履歴）
+## 参照
 
-新しいBGE-M3 / 1024次元Production indexは、GitHub-connected Production deployment前に全件同期し、
-ID集合、corpus version、日英namespace canaryを確認します。直前のOpenAI / 1536次元indexはrollback用に残します。PreviewはVectorize resource / bindingなし・
-`SEARCH_ENABLED=false`を維持し、Productionだけを有効化します。canaryに失敗した場合は
-`SEARCH_ENABLED=false`へ戻してPagefindを継続し、必要なら新しい互換indexを構築してbindingを切り替えます。
-
-## 公式資料
+### 公式資料
 
 - [Vectorize client API](https://developers.cloudflare.com/vectorize/reference/client-api/)
 - [Vectorize limits](https://developers.cloudflare.com/vectorize/platform/limits/)
@@ -227,3 +238,5 @@ ID集合、corpus version、日英namespace canaryを確認します。直前の
 - [GitHub `check_run` event](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#check_run)
 - [GitHub scheduled workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
 - [GitHub Actions artifacts API](https://docs.github.com/en/rest/actions/artifacts)
+
+- [Vectorize旧索引の移行記録](../archive/01_Vectorize旧索引の移行記録.md)
