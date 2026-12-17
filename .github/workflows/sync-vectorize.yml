@@ -150,7 +150,7 @@ jobs:
           echo "commit=$content_commit" >> "$GITHUB_OUTPUT"
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: site/.node-version
           cache: npm
@@ -251,7 +251,7 @@ jobs:
             "$verifier_commit" refs/remotes/origin/main
 
       - name: Set up verifier Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: verifier/.node-version
 
@@ -472,7 +472,7 @@ jobs:
             "$verifier_commit" refs/remotes/origin/main
 
       - name: Set up verifier Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: verifier/.node-version
 
@@ -544,7 +544,7 @@ jobs:
             "$CONTENT_COMMIT" refs/remotes/origin/main
 
       - name: Set up the exact site Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: site/.node-version
           cache: npm
@@ -678,7 +678,7 @@ jobs:
             "$tooling_commit" refs/remotes/origin/main
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: tooling/.node-version
 
